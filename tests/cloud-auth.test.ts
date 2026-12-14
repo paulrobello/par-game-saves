@@ -23,7 +23,7 @@ test("GoogleAuth uses cookie-mode OAuth and returns the account id", async () =>
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const request = new Request(input, init);
 		requests.push(request);
-		if (requests.length === 1)
+		if (new URL(request.url).pathname === "/auth/google/begin")
 			return Response.json({
 				authorizeUrl: "https://accounts.google.com/o",
 				state: "state-1",
@@ -34,6 +34,10 @@ test("GoogleAuth uses cookie-mode OAuth and returns the account id", async () =>
 	try {
 		expect(await new GoogleAuth(origin).signIn()).toBe("acct-7");
 		expect(opened).toEqual(["https://accounts.google.com/o"]);
+		await new GoogleAuth(origin, { selectAccount: true }).signIn();
+		expect(new URL(opened[1]).searchParams.get("prompt")).toBe(
+			"select_account",
+		);
 		expect(new URL(requests[0].url).pathname).toBe("/auth/google/begin");
 		expect(new URL(requests[0].url).searchParams.get("mode")).toBe("cookie");
 		expect(requests[0].credentials).toBe("include");
@@ -52,13 +56,17 @@ test("current and signOut use the cookie session without exposing a token", asyn
 		const request = new Request(input, init);
 		requests.push(request);
 		return request.method === "GET"
-			? Response.json({ user: { userId: "acct-9" } })
+			? Response.json({
+					user: { userId: "acct-9", email: "player@example.com" },
+				})
 			: new Response(null, { status: 204 });
 	}) as typeof fetch;
 	try {
 		const auth = new GoogleAuth(origin);
 		expect(await auth.current()).toBe("acct-9");
+		expect(auth.accountEmail).toBe("player@example.com");
 		await auth.signOut();
+		expect(auth.accountEmail).toBeNull();
 		expect(
 			requests.map((request) => [
 				request.method,

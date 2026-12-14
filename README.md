@@ -31,7 +31,7 @@ const saves = new GameSaves<GameState>({
 });
 ```
 
-- Call `signIn()` directly from a button so the browser can open Google. Guests make no requests. On first connection, show `resolve("local")` for an upload and offer `resolve("cloud")` only if `other` exists. Explain which save will be replaced.
+- Call `signIn()` directly from a button so the browser can open Google. Guests make no requests. Use `new GoogleAuth(origin, { selectAccount: true })` to request Google’s account chooser. After `current()`, the adapter exposes the session email in memory via `accountEmail`. Render it as text and keep using the stable user ID for ownership. On first connection, show `resolve("local")` for an upload and offer `resolve("cloud")` only if `other` exists. Explain which save will be replaced.
 - Call `flush()` before releasing the active tab on blur for a best-effort upload. Call `sync()` when the game resumes, reconnects and periodically while active. Save locally first. A newer server copy replaces unchanged local progress. If both changed, `status` becomes `conflict`. A concurrent write during a choice produces `changed`. Sync again before resolving it.
 - Call `preview()` to fetch the latest cloud copy without uploading or applying progress. When the status is `preview`, show `other` and `cloudUpdatedAt`. Pause periodic sync while comparing. Call `cancelPreview()` to dismiss or `resolve("cloud")` to recheck the revision and load the selected copy.
 - Use `sync(true)` after a reset to preserve the prior cloud copy. The file retains up to three snapshots with periodic and explicit checkpoints. Show `history` when ready. After confirmation, `resolve(index)` restores a snapshot.

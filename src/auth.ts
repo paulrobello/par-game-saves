@@ -1,5 +1,6 @@
 type AuthUser = {
 	userId?: unknown;
+	email?: unknown;
 };
 
 type BeginResponse = {
@@ -41,20 +42,31 @@ function fetchBounded(
 export class GoogleAuth {
 	private readonly origin: string;
 
-	constructor(origin: string) {
+	private email: string | null = null;
+	get accountEmail() {
+		return this.email;
+	}
+	constructor(
+		origin: string,
+		private readonly options: { selectAccount?: boolean } = {},
+	) {
 		this.origin = origin.replace(/\/+$/, "");
 	}
 
 	async current(): Promise<string | null> {
+		this.email = null;
 		const response = await fetchBounded(apiUrl(this.origin, "/auth/me"), {
 			credentials: "include",
 		});
 		if (response.status === 401) return null;
 		const body = await json<{ user?: AuthUser }>(response);
-		return typeof body.user?.userId === "string" ? body.user.userId : null;
+		if (typeof body.user?.userId !== "string") return null;
+		this.email = typeof body.user.email === "string" ? body.user.email : null;
+		return body.user.userId;
 	}
 
 	async signIn(): Promise<string> {
+		this.email = null;
 		const popup =
 			typeof window === "undefined"
 				? null
@@ -78,6 +90,8 @@ export class GoogleAuth {
 			const authorizeUrl = new URL(begin.authorizeUrl);
 			if (authorizeUrl.origin !== "https://accounts.google.com")
 				throw new Error("Google sign-in returned an invalid authorize URL");
+			if (this.options.selectAccount)
+				authorizeUrl.searchParams.set("prompt", "select_account");
 			popup.location.href = authorizeUrl.href;
 
 			const deadline = Date.now() + POLL_TIMEOUT_MS;
@@ -114,6 +128,7 @@ export class GoogleAuth {
 	}
 
 	async signOut(): Promise<void> {
+		this.email = null;
 		const response = await fetchBounded(apiUrl(this.origin, "/auth/logout"), {
 			method: "POST",
 			credentials: "include",
