@@ -133,3 +133,34 @@ describe("ParTransport", () => {
 		).rejects.toBeInstanceOf(Conflict);
 	});
 });
+test("cloud delete checks owner, game and revision atomically", async () => {
+	const fetch = mock(async () => Response.json({ results: [null, null] }));
+	Object.defineProperty(globalThis, "fetch", {
+		value: fetch,
+		writable: true,
+		configurable: true,
+	});
+	await new ParTransport("https://db.example", "saves", "death").remove(
+		"user-a",
+		{ id: "save-1", revision: 4, payload: "{}", updatedAt: 1 },
+	);
+	const [url, request] = fetch.mock.calls[0] as unknown as [
+		string,
+		RequestInit,
+	];
+	expect(url).toBe("https://db.example/api/mutate");
+	expect(request.credentials).toBe("include");
+	expect(JSON.parse(String(request.body)).txn.steps).toEqual([
+		{
+			op: "expectFields",
+			table: "saves",
+			id: "save-1",
+			expected: [
+				{ path: ["userId"], value: "user-a" },
+				{ path: ["game"], value: "death" },
+				{ path: ["revision"], value: 4 },
+			],
+		},
+		{ op: "delete", table: "saves", id: "save-1" },
+	]);
+});

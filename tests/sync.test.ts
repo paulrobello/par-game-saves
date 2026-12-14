@@ -45,6 +45,11 @@ function fixture() {
 						if (denied) throw new AccessDenied();
 						return row;
 					},
+					async remove(owner, expected) {
+						if (race || owner !== user || row?.revision !== expected.revision)
+							throw new Conflict();
+						row = null;
+					},
 					async write(_, expected, payload) {
 						if (race || expected?.revision !== row?.revision)
 							throw new Conflict();
@@ -212,4 +217,42 @@ test("a stale restore never changes the local game", async () => {
 	await a.s.resolve(0);
 	expect(a.s.status).toBe("changed");
 	expect(a.points()).toBe(2);
+});
+test("confirmed deletion clears history and link, preserves local progress and prevents silent re-upload", async () => {
+	const f = fixture(),
+		a = f.device(2),
+		b = f.device(4);
+	await a.s.signIn();
+	await a.s.resolve("local");
+	a.play(5);
+	await a.s.sync(true);
+	await b.s.signIn();
+	await b.s.resolve("cloud");
+	expect(a.s.history.length).toBe(1);
+	await a.s.signOut({ deleteCloud: true });
+	expect(f.points()).toBeNull();
+	expect(a.points()).toBe(5);
+	expect(a.make().connected).toBe(false);
+	expect(a.s.history).toHaveLength(0);
+	await b.s.sync();
+	expect(b.s.status).toBe("conflict");
+	expect(f.points()).toBeNull();
+});
+test("failed, stale or wrong-account deletion never detaches or erases progress", async () => {
+	const f = fixture(),
+		a = f.device(5);
+	await a.s.signIn();
+	await a.s.resolve("local");
+	f.offline(true);
+	await a.s.signOut({ deleteCloud: true });
+	expect(a.s.status).toBe("deleteFailed");
+	f.offline(false);
+	f.race();
+	await a.s.signOut({ deleteCloud: true });
+	expect(a.s.status).toBe("changed");
+	f.other();
+	await a.s.signOut({ deleteCloud: true });
+	expect(a.s.status).toBe("expired");
+	expect(a.make().connected).toBe(true);
+	expect(f.points()).toBe(5);
 });

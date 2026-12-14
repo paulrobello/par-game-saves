@@ -7,6 +7,7 @@ export type Snapshot = {
 export class AccessDenied extends Error {}
 export class Conflict extends Error {}
 export interface Transport {
+	remove?(user: string, expected: Snapshot): Promise<void>;
 	read(user: string): Promise<Snapshot | null>;
 	write(
 		user: string,

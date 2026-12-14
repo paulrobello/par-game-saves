@@ -41,6 +41,29 @@ export class ParTransport implements Transport {
 		return document ? toSnapshot(document) : null;
 	}
 
+	async remove(user: string, expected: Snapshot): Promise<void> {
+		const id = expected.id;
+		const result = await this.request("/api/mutate", {
+			db: this.database,
+			txn: {
+				steps: [
+					{
+						op: "expectFields",
+						table: "saves",
+						id,
+						expected: [
+							{ path: ["userId"], value: user },
+							{ path: ["game"], value: this.game },
+							{ path: ["revision"], value: expected.revision },
+						],
+					},
+					{ op: "delete", table: "saves", id },
+				],
+			},
+		});
+		if (!Array.isArray(result.results) || result.results.length !== 2)
+			throw new Error("Delete was not confirmed");
+	}
 	async write(
 		user: string,
 		expected: Snapshot | null,

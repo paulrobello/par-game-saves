@@ -44,6 +44,7 @@ export type Status =
 	| "conflict"
 	| "invalid"
 	| "changed"
+	| "deleteFailed"
 	| "logoutFailed";
 class Invalid extends Error {}
 export class GameSaves<T> {
@@ -145,8 +146,41 @@ export class GameSaves<T> {
 			if (this.options.active()) await this.reconcile();
 		});
 	}
-	async signOut() {
+	async signOut({ deleteCloud = false }: { deleteCloud?: boolean } = {}) {
 		return this.run(async () => {
+			if (deleteCloud) {
+				const { auth, transport, active, storage, key } = this.options;
+				const link = this.link;
+				if (!link || !transport.remove) {
+					this.status = "deleteFailed";
+					return;
+				}
+				try {
+					if ((await auth.current()) !== link.user) {
+						this.status = "expired";
+						return;
+					}
+					const remote = await transport.read(link.user);
+					if (!active() || storage.getItem(key) !== JSON.stringify(link))
+						throw new Conflict();
+					if (remote) {
+						const expected = this.remote === undefined ? link : this.remote;
+						if (
+							remote.id !== expected?.id ||
+							remote.revision !== expected.revision
+						)
+							throw new Conflict();
+						await transport.remove(link.user, remote);
+					}
+				} catch (error) {
+					if (error instanceof Conflict || error instanceof AccessDenied)
+						throw error;
+					this.status = "deleteFailed";
+					return;
+				}
+				if (storage.getItem(key) !== JSON.stringify(link)) throw new Conflict();
+			}
+			this.queued = false;
 			this.remember(null);
 			this.file = undefined;
 			this.remote = undefined;
