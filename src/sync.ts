@@ -41,6 +41,7 @@ export type Status =
 	| "busy"
 	| "offline"
 	| "expired"
+	| "preview"
 	| "conflict"
 	| "invalid"
 	| "changed"
@@ -66,8 +67,13 @@ export class GameSaves<T> {
 	get updatedAt() {
 		return this.link?.updatedAt;
 	}
+	get cloudUpdatedAt() {
+		return this.remote?.updatedAt;
+	}
 	get other() {
-		return this.status === "conflict" ? this.file?.value : undefined;
+		return this.status === "conflict" || this.status === "preview"
+			? this.file?.value
+			: undefined;
 	}
 	get history(): readonly Copy<T>[] {
 		return this.file?.history ?? [];
@@ -251,7 +257,19 @@ export class GameSaves<T> {
 			});
 		});
 	}
-	private async reconcile(choice?: "local" | "cloud" | number) {
+	preview() {
+		return this.run(() => this.reconcile("preview"));
+	}
+	cancelPreview() {
+		if (this.status !== "preview") return;
+		this.status =
+			this.link?.id === this.remote?.id &&
+			this.link?.revision === this.remote?.revision
+				? "ready"
+				: "conflict";
+		this.options.changed();
+	}
+	private async reconcile(choice?: "local" | "cloud" | "preview" | number) {
 		const o = this.options,
 			link = this.link;
 		if (!link) return;
@@ -270,6 +288,10 @@ export class GameSaves<T> {
 		const file = remote ? this.decode(remote) : undefined;
 		this.remote = remote;
 		this.file = file;
+		if (choice === "preview") {
+			this.status = remote ? "preview" : "conflict";
+			return;
+		}
 		if (
 			choice !== undefined &&
 			(previous === undefined ||

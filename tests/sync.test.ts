@@ -70,6 +70,9 @@ function fixture() {
 			play: (n: number) => {
 				local.points = n;
 			},
+			resume: () => {
+				active = true;
+			},
 			pause: () => {
 				active = false;
 			},
@@ -255,4 +258,45 @@ test("failed, stale or wrong-account deletion never detaches or erases progress"
 	expect(a.s.status).toBe("expired");
 	expect(a.make().connected).toBe(true);
 	expect(f.points()).toBe(5);
+});
+test("linked device can preview, cancel and load without uploading unsynced play", async () => {
+	const f = fixture(),
+		a = f.device(10);
+	await a.s.signIn();
+	await a.s.resolve("local");
+	a.play(12);
+	const resumed = a.make();
+	await resumed.preview();
+	expect(resumed.status).toBe("preview");
+	expect(resumed.other?.points).toBe(10);
+	expect(resumed.cloudUpdatedAt).toBeGreaterThan(0);
+	resumed.cancelPreview();
+	expect(resumed.status).toBe("ready");
+	expect(a.points()).toBe(12);
+	await resumed.preview();
+	await resumed.resolve("cloud");
+	expect(a.points()).toBe(10);
+	expect(f.points()).toBe(10);
+});
+test("sign-in finishing while phone is inactive can load on return and rejects a stale preview", async () => {
+	const f = fixture(),
+		a = f.device(10),
+		b = f.device(2);
+	await a.s.signIn();
+	await a.s.resolve("local");
+	const login = b.s.signIn();
+	b.pause();
+	await login;
+	b.resume();
+	expect(b.s.connected).toBe(true);
+	await b.s.preview();
+	expect(b.s.other?.points).toBe(10);
+	a.play(11);
+	await a.s.sync();
+	await b.s.resolve("cloud");
+	expect(b.s.status).toBe("changed");
+	expect(b.points()).toBe(2);
+	await b.s.preview();
+	await b.s.resolve("cloud");
+	expect(b.points()).toBe(11);
 });
