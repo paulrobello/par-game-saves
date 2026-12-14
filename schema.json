@@ -1,0 +1,17 @@
+{
+  "tables": {
+    "saves": {
+      "ownerField": "userId",
+      "fields": {
+        "userId": { "type": "string" },
+        "game": { "type": "string" },
+        "payload": { "type": "string" },
+        "revision": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "indexes": [
+        { "name": "by_user_game", "fields": ["userId", "game"], "unique": true }
+      ]
+    }
+  }
+}

@@ -1,0 +1,77 @@
+import { expect, test } from "bun:test";
+import { GoogleAuth } from "../src/auth";
+
+const origin = "https://game.example";
+
+test("GoogleAuth uses cookie-mode OAuth and returns the account id", async () => {
+	const requests: Request[] = [];
+	const previousFetch = globalThis.fetch;
+	const previousWindow = globalThis.window;
+	const opened: string[] = [];
+	const popup = { closed: true } as Window;
+	Object.defineProperty(popup, "location", {
+		value: {
+			set href(value: string) {
+				opened.push(value);
+			},
+		},
+	});
+	globalThis.window = {
+		location: { origin },
+		open: () => popup,
+	} as unknown as Window & typeof globalThis;
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const request = new Request(input, init);
+		requests.push(request);
+		if (requests.length === 1)
+			return Response.json({
+				authorizeUrl: "https://accounts.google.com/o",
+				state: "state-1",
+			});
+		if (requests.length === 2) return Response.json({ status: "pending" });
+		return Response.json({ status: "complete", user: { userId: "acct-7" } });
+	}) as typeof fetch;
+	try {
+		expect(await new GoogleAuth(origin).signIn()).toBe("acct-7");
+		expect(opened).toEqual(["https://accounts.google.com/o"]);
+		expect(new URL(requests[0].url).pathname).toBe("/auth/google/begin");
+		expect(new URL(requests[0].url).searchParams.get("mode")).toBe("cookie");
+		expect(requests[0].credentials).toBe("include");
+		expect(new URL(requests[1].url).pathname).toBe("/auth/state");
+		expect(requests[1].credentials).toBe("include");
+	} finally {
+		globalThis.fetch = previousFetch;
+		globalThis.window = previousWindow;
+	}
+});
+
+test("current and signOut use the cookie session without exposing a token", async () => {
+	const requests: Request[] = [];
+	const previousFetch = globalThis.fetch;
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const request = new Request(input, init);
+		requests.push(request);
+		return request.method === "GET"
+			? Response.json({ user: { userId: "acct-9" } })
+			: new Response(null, { status: 204 });
+	}) as typeof fetch;
+	try {
+		const auth = new GoogleAuth(origin);
+		expect(await auth.current()).toBe("acct-9");
+		await auth.signOut();
+		expect(
+			requests.map((request) => [
+				request.method,
+				new URL(request.url).pathname,
+			]),
+		).toEqual([
+			["GET", "/auth/me"],
+			["POST", "/auth/logout"],
+		]);
+		expect(requests.every((request) => request.credentials === "include")).toBe(
+			true,
+		);
+	} finally {
+		globalThis.fetch = previousFetch;
+	}
+});
