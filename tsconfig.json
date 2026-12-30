@@ -5,6 +5,8 @@
 		"moduleResolution": "Bundler",
 		"noEmit": true,
 		"strict": true,
+		"exactOptionalPropertyTypes": true,
+		"noUncheckedIndexedAccess": true,
 		"skipLibCheck": true,
 		"resolveJsonModule": true,
 		"types": ["bun"],

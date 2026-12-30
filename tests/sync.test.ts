@@ -8,7 +8,7 @@ function fixture() {
 		denied = false,
 		race = false,
 		requests = 0;
-	function device(points = 0) {
+	function device(points = 0, beforeApply?: () => Promise<void>) {
 		let local = { points },
 			active = true;
 		const map = new Map<string, string>();
@@ -17,7 +17,8 @@ function fixture() {
 				key: "game",
 				version: 1,
 				local: () => local,
-				apply: (value) => {
+				apply: async (value) => {
+					await beforeApply?.();
 					local = value;
 				},
 				storage: {
@@ -192,11 +193,41 @@ test("restructuring retains three previous saves, restore preserves the replaced
 	await a.s.resolve(1);
 	expect(a.points()).toBe(3);
 	expect(f.points()).toBe(3);
-	expect(a.s.history[0].value.points).toBe(5);
+	expect(a.s.history[0]?.value.points).toBe(5);
 	a.pause();
 	a.play(6);
 	await a.s.sync();
 	expect(f.points()).toBe(3);
+});
+test("a failed local restore cannot authorize a later overwrite", async () => {
+	const f = fixture();
+	const a = f.device(1);
+	await a.s.signIn();
+	await a.s.resolve("local");
+	a.play(2);
+	await a.s.sync(true);
+	let failed = true;
+	const b = f.device(9, async () => {
+		if (failed) throw new Error("Local save failed");
+	});
+	await b.s.signIn();
+	await b.s.resolve("cloud");
+	expect(b.s.status).toBe("offline");
+	expect(b.points()).toBe(9);
+	await b.s.sync();
+	expect(b.s.status).toBe("conflict");
+	expect(f.points()).toBe(2);
+	failed = false;
+	await b.s.resolve("cloud");
+	expect(b.points()).toBe(2);
+	failed = true;
+	await b.s.resolve(0);
+	expect(b.s.status).toBe("offline");
+	expect(b.points()).toBe(2);
+	expect(f.points()).toBe(1);
+	failed = false;
+	await b.s.sync();
+	expect(b.points()).toBe(1);
 });
 test("flush captures the outgoing device without advancing a paused game", async () => {
 	const f = fixture(),

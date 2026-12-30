@@ -13,7 +13,7 @@ export interface Options<T> {
 	key: string;
 	version: number;
 	local: () => T;
-	apply: (value: T) => void;
+	apply: (value: T) => void | Promise<void>;
 	validate: (value: unknown) => value is T;
 	active: () => boolean;
 	changed: () => void;
@@ -53,8 +53,8 @@ export class GameSaves<T> {
 	private running = false;
 	private pendingBackup = false;
 	private queued = false;
-	private remote?: Snapshot | null;
-	private file?: File<T>;
+	private remote: Snapshot | null | undefined;
+	private file: File<T> | undefined;
 	private link: Link | null = null;
 	private readonly options: Options<T>;
 	constructor(options: Options<T>) {
@@ -329,23 +329,22 @@ export class GameSaves<T> {
 			(choice === undefined && remote && !same && serialized === link.value)
 		) {
 			if (!file || !remote) throw new Invalid();
-			o.apply(structuredClone(file.value));
-			accept(remote, file.value);
+			await o.apply(structuredClone(file.value));
+			if (stillLinked()) accept(remote, file.value);
 			return;
 		}
 		if (choice === undefined && !same) {
 			this.status = "conflict";
 			return;
 		}
+		let selected = local;
 		if (typeof choice === "number") {
 			const copy = file?.history[choice];
 			if (!copy) throw new Invalid();
-
+			selected = copy.value;
 			this.pendingBackup = true;
 		}
-		const value = structuredClone(
-			typeof choice === "number" ? file?.history[choice].value : local,
-		);
+		const value = structuredClone(selected);
 		if (!o.validate(value)) throw new Invalid();
 		const history = file?.history.slice() ?? [];
 		if (
@@ -353,7 +352,7 @@ export class GameSaves<T> {
 			file &&
 			(choice !== undefined ||
 				this.pendingBackup ||
-				!history.length ||
+				!history[0] ||
 				Date.now() - history[0].time >= 3600000)
 		) {
 			history.unshift({ time: remote.updatedAt, value: file.value });
@@ -365,7 +364,10 @@ export class GameSaves<T> {
 			throw new Invalid();
 		const result = await o.transport.write(current, remote, payload);
 		if (!stillLinked()) return;
-		if (typeof choice === "number") o.apply(structuredClone(value));
+		if (typeof choice === "number") {
+			await o.apply(structuredClone(value));
+			if (!stillLinked()) return;
+		}
 		this.remote = result;
 		this.file = next;
 		accept(result, value);

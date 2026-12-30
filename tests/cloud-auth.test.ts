@@ -35,14 +35,17 @@ test("GoogleAuth uses cookie-mode OAuth and returns the account id", async () =>
 		expect(await new GoogleAuth(origin).signIn()).toBe("acct-7");
 		expect(opened).toEqual(["https://accounts.google.com/o"]);
 		await new GoogleAuth(origin, { selectAccount: true }).signIn();
+		const [begin, poll] = requests;
+		if (!opened[1] || !begin || !poll)
+			throw new Error("Missing OAuth requests");
 		expect(new URL(opened[1]).searchParams.get("prompt")).toBe(
 			"select_account",
 		);
-		expect(new URL(requests[0].url).pathname).toBe("/auth/google/begin");
-		expect(new URL(requests[0].url).searchParams.get("mode")).toBe("cookie");
-		expect(requests[0].credentials).toBe("include");
-		expect(new URL(requests[1].url).pathname).toBe("/auth/state");
-		expect(requests[1].credentials).toBe("include");
+		expect(new URL(begin.url).pathname).toBe("/auth/google/begin");
+		expect(new URL(begin.url).searchParams.get("mode")).toBe("cookie");
+		expect(begin.credentials).toBe("include");
+		expect(new URL(poll.url).pathname).toBe("/auth/state");
+		expect(poll.credentials).toBe("include");
 	} finally {
 		globalThis.fetch = previousFetch;
 		globalThis.window = previousWindow;
