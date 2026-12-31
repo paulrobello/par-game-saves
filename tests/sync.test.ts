@@ -8,6 +8,7 @@ function fixture() {
 		denied = false,
 		race = false,
 		requests = 0;
+	let afterWrite: (() => void) | undefined;
 	function device(points = 0, beforeApply?: () => Promise<void>) {
 		let local = { points },
 			active = true;
@@ -60,6 +61,9 @@ function fixture() {
 							payload,
 							updatedAt: Date.now(),
 						};
+						const callback = afterWrite;
+						afterWrite = undefined;
+						callback?.();
 						return row;
 					},
 				},
@@ -67,6 +71,7 @@ function fixture() {
 		return {
 			s: make(),
 			make,
+			forget: () => map.delete("game"),
 			points: () => local.points,
 			play: (n: number) => {
 				local.points = n;
@@ -81,6 +86,9 @@ function fixture() {
 	}
 	return {
 		device,
+		afterWrite: (callback: () => void) => {
+			afterWrite = callback;
+		},
 		requests: () => requests,
 		points: () => (row ? JSON.parse(row.payload).value.points : null),
 		other: () => {
@@ -330,4 +338,43 @@ test("sign-in finishing while phone is inactive can load on return and rejects a
 	await b.s.preview();
 	await b.s.resolve("cloud");
 	expect(b.points()).toBe(11);
+});
+
+test("an upload that completes during rapid play acknowledges its revision without replacing newer local progress", async () => {
+	const f = fixture();
+	const a = f.device(1);
+	await a.s.signIn();
+	await a.s.resolve("local");
+	a.play(2);
+	f.afterWrite(() => {
+		a.pause();
+		a.play(3);
+	});
+	await a.s.sync();
+	expect(f.points()).toBe(2);
+	expect(a.points()).toBe(3);
+	a.resume();
+	await a.s.sync();
+	expect(a.s.status).toBe("ready");
+	expect(f.points()).toBe(3);
+	expect(a.points()).toBe(3);
+});
+
+test("a late upload acknowledgement never recreates a detached link", async () => {
+	const f = fixture();
+	const a = f.device(1);
+	await a.s.signIn();
+	await a.s.resolve("local");
+	a.play(2);
+	f.afterWrite(() => {
+		a.pause();
+		a.forget();
+	});
+	await a.s.sync();
+	expect(f.points()).toBe(2);
+	expect(a.make().connected).toBe(false);
+	a.resume();
+	a.play(3);
+	await a.s.sync();
+	expect(f.points()).toBe(2);
 });

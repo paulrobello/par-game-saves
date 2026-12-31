@@ -273,8 +273,8 @@ export class GameSaves<T> {
 		const o = this.options,
 			link = this.link;
 		if (!link) return;
-		const stillLinked = () =>
-			o.active() && o.storage.getItem(o.key) === JSON.stringify(link);
+		const sameLink = () => o.storage.getItem(o.key) === JSON.stringify(link);
+		const stillLinked = () => o.active() && sameLink();
 		const current = await o.auth.current();
 		if (!stillLinked()) return;
 		if (current !== link.user) {
@@ -363,8 +363,14 @@ export class GameSaves<T> {
 		if (new TextEncoder().encode(payload).length > 512 * 1024)
 			throw new Invalid();
 		const result = await o.transport.write(current, remote, payload);
-		if (!stillLinked()) return;
+		// The upload has already committed. A new local move or focus loss
+		// must not discard its acknowledgement and turn the next sync into
+		// a false cross-device conflict. Never acknowledge a replaced link.
+		if (!sameLink()) return;
 		if (typeof choice === "number") {
+			// Restoring history also mutates local progress; it still requires
+			// active ownership and a successful durable application.
+			if (!stillLinked()) return;
 			await o.apply(structuredClone(value));
 			if (!stillLinked()) return;
 		}
